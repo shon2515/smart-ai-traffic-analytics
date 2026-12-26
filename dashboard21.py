@@ -56,10 +56,8 @@ with st.sidebar:
         st.caption('Cloud session · CPU')
     st.link_button('View source on GitHub','https://github.com/shon2515/smart-ai-traffic-analytics')
     st.subheader('New analysis')
-    demo = Path('assets/demo_video.mp4')
-    use_demo = demo.exists() and st.checkbox('Use demo video',value=True)
     limit = 150 if local else 30
-    file = None if use_demo else st.file_uploader('Video',['mp4','avi','mov'],max_upload_size=limit)
+    file = st.file_uploader('Video',['mp4','avi','mov'],max_upload_size=limit)
     profile=st.radio('Processing profile',[416,640],index=1 if local else 0,
                      format_func=lambda n:'Fast · 416 px' if n==416 else 'Detail · 640 px')
     st.caption('Fast uses up to 854 px frame width. Detail uses up to 1280 px and can take longer.')
@@ -67,21 +65,20 @@ with st.sidebar:
     axis=st.radio('Line orientation',['Horizontal','Vertical'],horizontal=True).lower()
     pos = st.slider('Line position (%)',10,90,75 if axis=='horizontal' else 50,key=axis)/100
     st.caption('IN ↓    OUT ↑' if axis=='horizontal' else 'IN →    OUT ←')
-    if use_demo or file is not None:
-        if (demo.stat().st_size if use_demo else file.size)<=limit*1024**2:
-            with st.expander('Source preview'):
-                st.video(str(demo) if use_demo else file.getvalue())
+    if file is not None and file.size <= limit*1024**2:
+        with st.expander('Source preview'):
+            st.video(file.getvalue())
     conf = st.slider('Minimum confidence (%)',10,90,35)/100
-    if st.button('Analyze video',type='primary',disabled=not use_demo and file is None):
+    if st.button('Analyze video',type='primary',disabled=file is None):
         try:
-            size = demo.stat().st_size if use_demo else file.size
+            size = file.size
             if size > limit*1024**2:
                 raise ValueError('File exceeds size limit.')
-            name = demo.name if use_demo else Path(file.name).name
+            name = Path(file.name).name
             bar = st.progress(0,text='Preparing tracker…')
             with TemporaryDirectory() as tmp:
                 source = Path(tmp)/('input'+Path(name).suffix)
-                source.write_bytes(demo.read_bytes() if use_demo else file.getbuffer())
+                source.write_bytes(file.getbuffer())
                 metadata,events,clip = process(source,name,pos,conf,not local,bar.progress,axis,profile)
                 new_id = db.save_analysis(metadata,events)
                 settings(new_id,axis)
@@ -97,27 +94,19 @@ with st.sidebar:
     history['orientation']=history.id.map(settings()).fillna('horizontal')
     history['profile']=history.id.map(profiles()).fillna('Unrecorded')
     if history.empty:
-        st.info('Analyze a clip to start.')
         with landing.container():
-            st.markdown('<div class="hero"><small>TRAFFIC ANALYTICS   /   2.2</small><strong>Count people and vehicles</strong>Choose a video in the sidebar, set a line and select Analyze video.</div>',unsafe_allow_html=True)
-            st.write('Each tracked center crossing the line creates an event. Compare the directions, review events and export a report.')
-            st.subheader('Example report')
-            st.caption('Recorded local model output · 21.54 s street clip · 640 px · horizontal line at 75% · confidence threshold 35%')
-            for col,label,value,color in zip(st.columns(4),['Crossings','IN ↓','OUT ↑','Vehicles'],[44,30,14,26],['#17396a','#08958b','#de8333','#7561c9']):
-                col.markdown(f'<div class="tile" style="border-top:4px solid {color}">{label}<b>{value}</b></div>',unsafe_allow_html=True)
-            chart_col,guide=st.columns([3,2])
-            with chart_col:
-                sample=pd.DataFrame({'Class':['Car','Person','Bus','Truck','Motorcycle'],'IN':[14,13,1,1,1],'OUT':[6,5,2,1,0]})
-                st.bar_chart(sample.set_index('Class'),color=['#0D9488','#4263B7'],height=255)
-            with guide:
-                st.markdown('#### How to use this report')
-                st.write('1. Choose a fixed camera clip and position the line across the flow of traffic.')
-                st.write('2. Review the tracked video and inspect the event log by class.')
-                st.write('3. Compare counts with a manual review and download Excel, CSV or MP4.')
-                st.caption('Supported classes · People, cars, buses, trucks, motorcycles and bicycles.')
-            st.caption('Example only. Counts refer to crossings, including repeat crossings. Your results appear after analysis.')
-            if use_demo and demo.stat().st_size <= limit*1024**2:
-                st.video(str(demo))
+            st.markdown('<div class="hero"><small>TRAFFIC ANALYTICS   /   2.2</small><strong>Count people and vehicles</strong>Measure traffic in both directions across a line in your video.</div>', unsafe_allow_html=True)
+            if file is None:
+                st.subheader('Start with a video')
+                st.write(f'Upload an MP4, MOV or AVI file in the sidebar. Choose a clip up to {limit} MB and {180 if local else 30} seconds long.')
+            else:
+                st.subheader('Ready to analyze')
+                st.text(file.name)
+                st.write(f'{axis.title()} line at {pos:.0%} · {profile} px · Minimum confidence {conf:.0%}')
+            st.markdown('**Set the line**')
+            st.write('Choose a fixed camera view. Place the line across the path of travel where people and vehicles are clearly visible.')
+            st.markdown('**Review and export**')
+            st.write('Select **Analyze video** to review crossings by time and direction. Download an Excel report, a CSV event log or the annotated video.')
         st.stop()
     rows = history.set_index('id')
     key = st.selectbox('Analysis history',list(rows.index),key='pick',

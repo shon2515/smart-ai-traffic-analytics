@@ -1,82 +1,87 @@
 # Smart AI Traffic Analytics
 
-**[Try the live demo](https://smart-ai-traffic-analytics-dmrgelyozubtikphbaw2pe.streamlit.app/)** · [Example results](#example-results) · [Run locally](#run-locally)
+Smart AI Traffic Analytics counts people and vehicles as they cross a user-defined line in recorded video. Each crossing has a timestamp, direction, object class and tracking ID, so reviewers can trace a reported count back to the footage.
 
-Count pedestrians and vehicles moving in each direction across a line in recorded footage. Inspect individual crossings by timestamp, compare the original and annotated videos side by side, and export a report.
+The application supports pedestrian flow studies, parking entrance reviews and traffic surveys using fixed-camera recordings.
 
-For example, a parking manager can place a line across a driveway, review the busiest seconds of a clip and check whether a car that reversed across the line generated two events.
+## Analyze a recording
 
-## Try it in the browser
+1. Upload an MP4, MOV or AVI file that you have permission to process. H.264 MP4 is recommended for browser playback.
+2. Choose a processing profile. **Fast** uses a 416 px model input and caps frame width at 854 px. **Detail** uses a 640 px input and caps frame width at 1,280 px.
+3. Select a horizontal or vertical line, adjust its position and set the minimum detection confidence. Place the line where objects are visible on both sides.
+4. Select **Analyze video**. Compare the original and annotated footage, then use the event log to inspect crossings by object class and timestamp.
+5. Enter independent counts in **Count check** to review errors by direction. Export the workbook before switching analyses to retain the manual comparison.
 
-1. Open the demo to see a sample report. Upload an authorized MP4, MOV or AVI file up to **30 MB and 30 seconds**. H.264 MP4 works best for playback.
-2. Choose **Fast** or **Detail**. Place a horizontal or vertical line across the path of travel and set the minimum detection confidence.
-3. Select **Analyze video**. Check the direction chart, object breakdown and event log against the footage.
-4. Compare independent manual totals in **Count check**. Download the Excel report, CSV event log and silent annotated MP4 before leaving the session. Only the latest processed video is available.
+## Reports and downloads
 
-## Example results
+| Output | Contents |
+| --- | --- |
+| Excel workbook | Counts by class and direction, analysis settings, event records and manual comparisons |
+| CSV event log | One row per crossing with a video timestamp, track ID, class, direction and detection confidence |
+| Annotated MP4 | Silent video with tracked objects, the counting line and a running total |
 
-Two runs used the same 21.54-second street clip, a horizontal line at 75% of frame height and a 35% detection threshold.
+Download the annotated video before starting another analysis. Only the most recent video is available in the current session.
 
-| Run | Model input | Frame width cap | IN | OUT | People | Vehicles | Crossings |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Local GPU · Detail settings | 640 px | 1,280 px | 30 | 14 | 18 | 26 | 44 |
-| Cloud CPU · Fast settings | 416 px | 854 px | 12 | 4 | 7 | 9 | 16 |
+## How counting works
 
-The local run recorded 20 car, 18 pedestrian, 3 bus, 2 truck and 1 motorcycle crossings. Seven occurred between seconds 3 and 4.
+YOLO11n detects people, bicycles, cars, motorcycles, buses and trucks. ByteTrack associates detections across frames. The counter follows the center of each tracked bounding box and records a crossing when the center moves from beyond an 8-pixel margin on one side of the line to beyond the margin on the other side. The margin reduces repeated counts caused by small position changes near the line.
 
-**How to interpret the difference.** Both the processing settings and hardware changed. These runs cannot isolate the cause of the difference or establish which count was closer to reality. To compare profiles, keep the device and footage fixed, change only the profile, and review the event timestamps against independently labeled crossings. Matching totals can hide missed or duplicate events.
-
-## Counting logic
-
-YOLO11n detects people, bicycles, cars, motorcycles, buses and trucks. ByteTrack links detections across frames. The counter records an event when a track's bounding-box center moves from one side of the line to the other, beyond an 8-pixel margin on each side.
-
-| Line | IN | OUT |
+| Line orientation | IN | OUT |
 | --- | --- | --- |
-| Horizontal | Down | Up |
-| Vertical | Right | Left |
+| Horizontal | Top to bottom | Bottom to top |
+| Vertical | Left to right | Right to left |
 
-A return trip counts again. Track IDs can change during occlusion. Camera motion, small objects and crowded scenes can also affect results. The confidence score describes a detection at crossing time. It does not measure counting accuracy.
+**Counts represent crossing events.** A vehicle that enters and later exits contributes one event in each direction. The direction labels follow the image coordinates, so check the camera orientation before interpreting them as physical entries and exits.
 
-## Run locally
+Camera movement, occlusion and tracking ID changes can lead to missed or duplicate events. Detection confidence describes the model’s prediction at the crossing frame. To assess counting accuracy, compare event timestamps and directions with an independent review of the footage.
 
-From the repository root, use Python 3.12 and Windows PowerShell.
+## Run locally on Windows
+
+Install Python 3.12 and Git, then run these commands in PowerShell.
 
 ```powershell
+git clone https://github.com/shon2515/smart-ai-traffic-analytics.git
+cd smart-ai-traffic-analytics
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m streamlit run dashboard21.py --server.address localhost -- --local
 ```
 
-For an existing environment with CUDA support, run just the last command. See the [PyTorch installer](https://pytorch.org/get-started/locally/) for GPU packages. The first analysis requires internet access to download any missing YOLO11n weights.
+If the repository and environment are already set up, run the last command from the project root. The first analysis may download the pretrained YOLO11n weights. For GPU acceleration, install a CUDA-compatible build of PyTorch and torchvision.
 
-## Deployment and storage
+## Processing and storage
 
-| Setting | Windows with `--local` | Streamlit Community Cloud |
+| Setting | Windows local mode | Session mode |
 | --- | --- | --- |
-| Clip limits | 150 MB, 180 seconds | 30 MB, 30 seconds |
+| File size limit | 150 MB | 30 MB |
+| Duration limit | 180 seconds | 30 seconds |
 | Default profile | Detail | Fast |
-| Available profiles | Fast and Detail | Fast and Detail |
-| History | Local SQLite | Temporary session database |
+| Analysis history | SQLite in `data/traffic.db` | Temporary SQLite database for the current session |
 
-For cloud deployment, use `dashboard21.py` with Python 3.12 and no `--local` flag. Keep `requirements.txt` and `packages.txt` in the repository root. Detail can take longer on CPU.
+Both modes support both processing profiles. Omit the final `-- --local` arguments to use session mode. Export results before leaving a temporary session. Keep private recordings, database files and credentials out of version control.
 
-The original clip is excluded from Git. To enable a sample locally, place an authorized clip at `assets/demo_video.mp4`. Keep private footage, databases and credentials out of the repository.
+## Code structure
 
-## Implementation and tests
-
-| Component | Responsibility |
+| Module | Responsibility |
 | --- | --- |
-| [dashboard21.py](dashboard21.py) | Streamlit controls, Altair charts, history and count review |
+| [dashboard21.py](dashboard21.py) | Streamlit interface, analysis history and manual review |
 | [video21.py](video21.py) | OpenCV frame processing and FFmpeg video encoding |
-| [src](src) | Detection, tracking, crossing logic and SQLite storage |
-| [report21.py](report21.py) | Formatted Excel workbooks and charts |
+| [src/detector.py](src/detector.py) | YOLO11n model loading and object detection |
+| [src/tracker.py](src/tracker.py) | ByteTrack integration and track coordinates |
+| [src/counter.py](src/counter.py) | Directional crossing logic |
+| [src/database.py](src/database.py) | SQLite storage and summary queries |
+| [report21.py](report21.py) | Excel workbook generation |
+
+## Tests
+
+Run the crossing tests from the project root.
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_crossings_v21.py" -v
 ```
 
-Five tests use simulated tracks to check the first observation, line jitter, return crossings, separate track IDs and vertical counting.
+The tests cover first observations, movement within the line margin, return trips, independent track IDs and vertical crossings. They use simulated tracks to check the counting logic. Evaluating detection and tracking quality requires labeled footage.
 
 ## License
 
-Project source is available under the [GNU AGPL v3.0](LICENSE). See [Ultralytics licensing](https://www.ultralytics.com/license) for model and framework terms. Third-party media retains its own license.
+The project uses the [GNU Affero General Public License v3.0](LICENSE). See [Ultralytics licensing](https://www.ultralytics.com/license) for terms covering the framework and model.

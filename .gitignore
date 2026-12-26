@@ -1,0 +1,55 @@
+# Virtual environment
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Environment and secrets
+.env
+.streamlit/secrets.toml
+
+# AI model weights
+*.pt
+*.onnx
+*.engine
+
+# Database
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+
+# Local data
+data/
+outputs/
+models/
+runs/
+
+# Video files
+*.mp4
+*.avi
+*.mov
+*.mkv
+
+# Old project versions
+app.py
+test_video.py
+traffic_dashboard.py
+traffic_video.py
+START_UZ.md
+V21_UZ.md
+
+# Unused modules
+src/analytics.py
+src/evaluation.py
+src/reports.py
+src/utils.py
+src/video_processor.py
+
+# Development files
+.vscode/
+.DS_Store
+Thumbs.db

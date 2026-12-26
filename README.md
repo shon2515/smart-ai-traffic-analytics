@@ -1,7 +1,5 @@
 # Smart AI Traffic Analytics
 
-# Smart AI Traffic Analytics
-
 [![Open Web Application](https://img.shields.io/badge/Open_Web_Application-Streamlit-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white)](https://smart-ai-traffic-analytics-dmrgelyozubtikphbaw2pe.streamlit.app/)
 
 Smart AI Traffic Analytics counts people and vehicles as they cross a user-defined line in recorded video. Each crossing has a timestamp, direction, object class and tracking ID, so reviewers can trace a reported count back to the footage.

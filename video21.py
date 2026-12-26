@@ -2,7 +2,10 @@ from pathlib import Path
 from time import perf_counter
 from math import isfinite
 
-def process(path, name, position, confidence, cloud, progress, axis='horizontal'):
+def process(path, name, position, confidence, cloud, progress, axis='horizontal', profile=None):
+    if profile is None:
+        profile = 416 if cloud else 640
+    width_limit = {416:854,640:1280}[profile]
     import cv2
     import imageio_ffmpeg as ff
     from src.tracker import ObjectTracker
@@ -30,7 +33,7 @@ def process(path, name, position, confidence, cloud, progress, axis='horizontal'
                 raise ValueError('Clip exceeds the time limit.')
             if i == 0:
                 h, w = frame.shape[:2]
-                scale = min(1, (854 if cloud else 1280) / w, 1080 / h)
+                scale = min(1, width_limit / w, 1080 / h)
                 W, H = int(w*scale)//2*2, int(h*scale)//2*2
                 line = int((H if axis=='horizontal' else W)*position)
                 counter = ObjectCounter(line_position=line, orientation=axis, margin=8)
@@ -38,7 +41,7 @@ def process(path, name, position, confidence, cloud, progress, axis='horizontal'
                     pix_fmt_in='bgr24', macro_block_size=1, output_params=['-movflags','+faststart'])
                 writer.send(None)
             view = cv2.resize(frame,(W,H))
-            result = tracker.track(view, confidence=confidence, image_size=416 if cloud else 640)
+            result = tracker.track(view, confidence=confidence, image_size=profile)
             objects = tracker.extract_objects(result)
             counter.update(objects,i/fps)
             for obj in objects:

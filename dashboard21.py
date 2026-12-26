@@ -38,20 +38,31 @@ def settings(k=None,axis=None):
             con.execute("INSERT OR REPLACE INTO line_v21 VALUES (?,?)",(int(k),axis))
         return dict(con.execute("SELECT id,axis FROM line_v21"))
 
+def profiles(key=None, size=None):
+    with closing(db.connect()) as con, con:
+        con.execute('CREATE TABLE IF NOT EXISTS profile_v22 (id INTEGER PRIMARY KEY, size INTEGER)')
+        if key is not None:
+            con.execute('INSERT OR REPLACE INTO profile_v22 VALUES (?,?)',(int(key),int(size)))
+        return {i:str(n)+' px' for i,n in con.execute('SELECT id,size FROM profile_v22')}
+
 landing=st.empty()
 with st.sidebar:
     st.title('Traffic Analytics')
-    st.caption('V2.1  /  '+('LOCAL • SQLite' if local else 'SESSION ONLY • Download before leaving'))
+    st.caption('V2.2  /  '+('LOCAL • SQLite' if local else 'SESSION ONLY • Download before leaving'))
     if local:
         import torch
         st.caption(torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU')
     else:
-        st.caption('Cloud profile · 416 px inference')
+        st.caption('Cloud session · CPU')
+    st.link_button('View source on GitHub','https://github.com/shon2515/smart-ai-traffic-analytics')
     st.subheader('New analysis')
     demo = Path('assets/demo_video.mp4')
     use_demo = demo.exists() and st.checkbox('Use demo video',value=True)
-    file = None if use_demo else st.file_uploader('Video',['mp4','avi','mov'])
     limit = 150 if local else 30
+    file = None if use_demo else st.file_uploader('Video',['mp4','avi','mov'],max_upload_size=limit)
+    profile=st.radio('Processing profile',[416,640],index=1 if local else 0,
+                     format_func=lambda n:'Fast · 416 px' if n==416 else 'Detail · 640 px')
+    st.caption('Fast uses up to 854 px frame width. Detail uses up to 1280 px and can take longer.')
     st.caption(f'Up to {limit} MB · {180 if local else 30} seconds · authorized footage only')
     axis=st.radio('Line orientation',['Horizontal','Vertical'],horizontal=True).lower()
     pos = st.slider('Line position (%)',10,90,75 if axis=='horizontal' else 50,key=axis)/100
@@ -71,9 +82,10 @@ with st.sidebar:
             with TemporaryDirectory() as tmp:
                 source = Path(tmp)/('input'+Path(name).suffix)
                 source.write_bytes(demo.read_bytes() if use_demo else file.getbuffer())
-                metadata,events,clip = process(source,name,pos,conf,not local,bar.progress,axis)
+                metadata,events,clip = process(source,name,pos,conf,not local,bar.progress,axis,profile)
                 new_id = db.save_analysis(metadata,events)
                 settings(new_id,axis)
+                profiles(new_id,profile)
                 s.video = (new_id,clip,source.read_bytes())
                 s.pick = new_id
             bar.empty()
@@ -83,11 +95,27 @@ with st.sidebar:
     st.divider()
     history = db.get_history()
     history['orientation']=history.id.map(settings()).fillna('horizontal')
+    history['profile']=history.id.map(profiles()).fillna('Unrecorded')
     if history.empty:
         st.info('Analyze a clip to start.')
         with landing.container():
-            st.markdown('<div class="hero"><small>TRAFFIC ANALYTICS   /   2.1</small><strong>Count people and vehicles</strong>Choose a video in the sidebar, set a line and select Analyze video.</div>',unsafe_allow_html=True)
+            st.markdown('<div class="hero"><small>TRAFFIC ANALYTICS   /   2.2</small><strong>Count people and vehicles</strong>Choose a video in the sidebar, set a line and select Analyze video.</div>',unsafe_allow_html=True)
             st.write('Each tracked center crossing the line creates an event. Compare the directions, review events and export a report.')
+            st.subheader('Example report')
+            st.caption('Recorded local model output · 21.54 s street clip · 640 px · horizontal line at 75% · confidence threshold 35%')
+            for col,label,value,color in zip(st.columns(4),['Crossings','IN ↓','OUT ↑','Vehicles'],[44,30,14,26],['#17396a','#08958b','#de8333','#7561c9']):
+                col.markdown(f'<div class="tile" style="border-top:4px solid {color}">{label}<b>{value}</b></div>',unsafe_allow_html=True)
+            chart_col,guide=st.columns([3,2])
+            with chart_col:
+                sample=pd.DataFrame({'Class':['Car','Person','Bus','Truck','Motorcycle'],'IN':[14,13,1,1,1],'OUT':[6,5,2,1,0]})
+                st.bar_chart(sample.set_index('Class'),color=['#0D9488','#4263B7'],height=255)
+            with guide:
+                st.markdown('#### How to use this report')
+                st.write('1. Choose a fixed camera clip and position the line across the flow of traffic.')
+                st.write('2. Review the tracked video and inspect the event log by class.')
+                st.write('3. Compare counts with a manual review and download Excel, CSV or MP4.')
+                st.caption('Supported classes · People, cars, buses, trucks, motorcycles and bicycles.')
+            st.caption('Example only. Counts refer to crossings, including repeat crossings. Your results appear after analysis.')
             if use_demo and demo.stat().st_size <= limit*1024**2:
                 st.video(str(demo))
         st.stop()
@@ -99,7 +127,7 @@ events = db.get_events(key)
 summary = db.get_summary(key)
 horizontal=row.orientation=='horizontal'
 st.markdown(f"""<div class="hero"><small>TRAFFIC ANALYTICS &nbsp; / &nbsp; RUN {key:03}</small>
-<strong>{escape(str(row.video_name))}</strong>{row.duration:.2f} s · {int(row.total_frames)} frames · {row.video_fps:g} source FPS · {row.processing_fps:g} processing FPS · {row.orientation.title()} line {row.line_position:.0%} · Threshold {row.confidence:.0%}</div>""",unsafe_allow_html=True)
+<strong>{escape(str(row.video_name))}</strong>{row.duration:.2f} s · {int(row.total_frames)} frames · {row.video_fps:g} source FPS · {row.processing_fps:g} processing FPS · {row.orientation.title()} line {row.line_position:.0%} · Threshold {row.confidence:.0%} · Profile {row.profile}</div>""",unsafe_allow_html=True)
 people=int((events.object_type=='Person').sum())
 for col,label,val,color in zip(st.columns(5),['Crossings','IN ↓' if horizontal else 'IN →','OUT ↑' if horizontal else 'OUT ←','People','Vehicles'],
     [len(events),row.total_in,row.total_out,people,len(events)-people],['#17396a','#08958b','#de8333','#7561c9','#477acf']):
